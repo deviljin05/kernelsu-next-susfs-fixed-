@@ -18,13 +18,14 @@ jobs:
   build-kernel:
     runs-on: ubuntu-latest
     steps:
-      - name: Maximize Build Space
-        uses: easimon/minimize-workspace-action@v2
-        with:
-          remove-dotnet: 'true'
-          remove-android: 'true'
-          remove-haskell: 'true'
-          remove-codeql: 'true'
+      - name: Free Disk Space (Cleanup Runner)
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo apt-get clean
+          df -h
 
       - name: Install Build Dependencies
         run: |
@@ -81,7 +82,7 @@ jobs:
           echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> $DEFCONFIG
           echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> $DEFCONFIG
 
-          # 2. Hook / Kprobes Support
+          # 2. Hybrid Hook / Kprobes Support
           echo "CONFIG_KPROBES=y" >> $DEFCONFIG
           echo "CONFIG_HAVE_KPROBES=y" >> $DEFCONFIG
           echo "CONFIG_KPROBE_EVENTS=y" >> $DEFCONFIG
@@ -98,12 +99,13 @@ jobs:
           echo "CONFIG_LZ4_COMPRESS=y" >> $DEFCONFIG
           echo "CONFIG_LZ4_DECOMPRESS=y" >> $DEFCONFIG
 
-          # 5. Gaming & Performance Tweaks
+          # 5. Gaming & Latency Optimizations
           echo "CONFIG_HZ_300=y" >> $DEFCONFIG
           echo "CONFIG_SCHED_MC=y" >> $DEFCONFIG
           echo "CONFIG_CPU_FREQ_GOV_PERFORMANCE=y" >> $DEFCONFIG
           echo "CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y" >> $DEFCONFIG
-          # Disable Debugging overhead for better FPS
+          
+          # Disable Debugging overhead for high FPS
           echo "# CONFIG_SLUB_DEBUG is not set" >> $DEFCONFIG
           echo "# CONFIG_PROVE_LOCKING is not set" >> $DEFCONFIG
 
