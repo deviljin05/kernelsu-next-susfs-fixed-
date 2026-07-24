@@ -45,7 +45,8 @@ jobs:
           mkdir gki_source && cd gki_source
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
-          repo init -u https://android.googlesource.com/kernel/manifest -b android12-5.10 --depth=1
+          # Fixed Branch URL reference for Android 12-5.10 GKI
+          repo init -u https://android.googlesource.com/kernel/manifest -b common-android12-5.10 --depth=1
           repo sync -c -j$(nproc) --no-tags --no-clone-bundle
 
       - name: Integrate KernelSU-Next
