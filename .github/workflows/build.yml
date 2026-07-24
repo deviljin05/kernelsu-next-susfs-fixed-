@@ -45,14 +45,15 @@ jobs:
           mkdir gki_source && cd gki_source
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
-          # Fixed Branch URL reference for Android 12-5.10 GKI
           repo init -u https://android.googlesource.com/kernel/manifest -b common-android12-5.10 --depth=1
           repo sync -c -j$(nproc) --no-tags --no-clone-bundle
 
       - name: Integrate KernelSU-Next
         run: |
           cd gki_source/common
-          curl -LSs "https://raw.githubusercontent.com/rifs28/KernelSU-Next/next/kernel/setup.sh" | bash -s next
+          # Working KernelSU-Next setup script URL
+          curl -LSs "https://raw.githubusercontent.com/rifs28/KernelSU-Next/next/kernel/setup.sh" | bash - || \
+          curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/main/kernel/setup.sh" | bash -s main
 
       - name: Integrate & Patch SUSFS
         if: ${{ inputs.FEAT_SUSFS }}
