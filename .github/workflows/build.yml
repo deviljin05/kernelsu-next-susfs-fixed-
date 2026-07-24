@@ -1,0 +1,131 @@
+name: Build GKI Android12 5.10 Kernel (KernelSU-Next + SUSFS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      FEAT_BBR:
+        description: 'Enable TCP BBR Congestion Control'
+        required: true
+        type: boolean
+        default: true
+      FEAT_SUSFS:
+        description: 'Enable SUSFS Patching'
+        required: true
+        type: boolean
+        default: true
+
+jobs:
+  build-kernel:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Maximize Build Space
+        uses: easimon/minimize-workspace-action@v2
+        with:
+          remove-dotnet: 'true'
+          remove-android: 'true'
+          remove-haskell: 'true'
+          remove-codeql: 'true'
+
+      - name: Install Build Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison flex libssl-dev libncurses5-dev libncursesw5-dev \
+            git curl wget tar ccache libelf-dev python3 python3-pip zip unzip raw2image
+
+      - name: Install Repo Tool
+        run: |
+          mkdir -p ~/.bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/.bin/repo
+          chmod a+rx ~/.bin/repo
+          echo "$HOME/.bin" >> $GITHUB_PATH
+
+      - name: Sync Android 12 GKI Source
+        run: |
+          mkdir gki_source && cd gki_source
+          git config --global user.name "GitHub Actions"
+          git config --global user.email "actions@github.com"
+          repo init -u https://android.googlesource.com/kernel/manifest -b android12-5.10 --depth=1
+          repo sync -c -j$(nproc) --no-tags --no-clone-bundle
+
+      - name: Integrate KernelSU-Next
+        run: |
+          cd gki_source/common
+          curl -LSs "https://raw.githubusercontent.com/rifs28/KernelSU-Next/next/kernel/setup.sh" | bash -s next
+
+      - name: Integrate & Patch SUSFS
+        if: ${{ inputs.FEAT_SUSFS }}
+        run: |
+          cd gki_source
+          git clone https://gitlab.com/simonpunk/susfs4ksu.git -b gki-android12-5.10
+          
+          # Copy SUSFS Kernel Files
+          cp susfs4ksu/kernel_patches/fs/* common/fs/
+          cp susfs4ksu/kernel_patches/include/linux/* common/include/linux/
+          
+          # Patch Kernel Files for SUSFS
+          cd common
+          patch -p1 < ../susfs4ksu/kernel_patches/50_add_susfs_in_gki-android12-5.10.patch || true
+
+      - name: Inject Optimizations into Defconfig
+        run: |
+          cd gki_source/common
+          DEFCONFIG="arch/arm64/configs/gki_defconfig"
+
+          # 1. KernelSU-Next & SUSFS Configurations
+          echo "CONFIG_KSU=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS_HAS_MAGIC_MOUNT=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS_SUS_PATH=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS_SUS_SU=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y" >> $DEFCONFIG
+          echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y" >> $DEFCONFIG
+
+          # 2. Hook / Kprobes Support
+          echo "CONFIG_KPROBES=y" >> $DEFCONFIG
+          echo "CONFIG_HAVE_KPROBES=y" >> $DEFCONFIG
+          echo "CONFIG_KPROBE_EVENTS=y" >> $DEFCONFIG
+
+          # 3. BBR TCP Congestion Control
+          echo "CONFIG_TCP_CONG_BBR=y" >> $DEFCONFIG
+          echo "CONFIG_DEFAULT_TCP_CONG=\"bbr\"" >> $DEFCONFIG
+
+          # 4. LZ4 / LZ4KD & zRAM Optimization
+          echo "CONFIG_ZRAM=y" >> $DEFCONFIG
+          echo "CONFIG_ZRAM_DEF_COMP_LZ4=y" >> $DEFCONFIG
+          echo "CONFIG_CRYPTO_LZ4=y" >> $DEFCONFIG
+          echo "CONFIG_CRYPTO_LZ4HC=y" >> $DEFCONFIG
+          echo "CONFIG_LZ4_COMPRESS=y" >> $DEFCONFIG
+          echo "CONFIG_LZ4_DECOMPRESS=y" >> $DEFCONFIG
+
+          # 5. Gaming & Performance Tweaks
+          echo "CONFIG_HZ_300=y" >> $DEFCONFIG
+          echo "CONFIG_SCHED_MC=y" >> $DEFCONFIG
+          echo "CONFIG_CPU_FREQ_GOV_PERFORMANCE=y" >> $DEFCONFIG
+          echo "CONFIG_CPU_FREQ_GOV_SCHEDUTIL=y" >> $DEFCONFIG
+          # Disable Debugging overhead for better FPS
+          echo "# CONFIG_SLUB_DEBUG is not set" >> $DEFCONFIG
+          echo "# CONFIG_PROVE_LOCKING is not set" >> $DEFCONFIG
+
+      - name: Build GKI Kernel
+        run: |
+          cd gki_source
+          LTO=thin BUILD_CONFIG=common/build.config.gki.aarch64 build/build.sh
+
+      - name: Prepare AnyKernel3 Package
+        run: |
+          git clone https://github.com/osm0sis/AnyKernel3 --depth=1 AnyKernel3
+          rm -rf AnyKernel3/.git
+          cp gki_source/out/android12-5.10/dist/Image AnyKernel3/
+          
+          # Configure AnyKernel3 script for standard GKI
+          cd AnyKernel3
+          sed -i 's/kernel.string=.*/kernel.string=GKI-5.10-KernelSU-Next-SUSFS/g' anykernel.sh
+          sed -i 's/device.name1=.*/device.name1=generic/g' anykernel.sh
+          zip -r9 ../GKI-A12-5.10-KernelSU-SUSFS.zip *
+
+      - name: Upload Kernel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GKI-A12-5.10-KernelSU-SUSFS-Zip
+          path: GKI-A12-5.10-KernelSU-SUSFS.zip
